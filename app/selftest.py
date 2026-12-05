@@ -30,6 +30,12 @@ async def main():
             print(f"   [{status}] {c['name']:<16} US${c['total_usd']:>12,.2f}  {c['token_count']:>3} tokens"
                   + (f"   <- {c['error']}" if c["error"] else ""))
     print(f"\nTOTAL US${p['total_usd']:,.2f}  /  CA${(p['total_cad'] or 0):,.2f}")
+    # Global rates (Dec 5, 2026): Frankfurter, units per 1 USD
+    from datetime import date, timedelta
+    import history as H
+    g = await H.global_rates(["EUR", "GBP", "DKK"], (date.today() - timedelta(days=7)).isoformat(), None, True)
+    last = {c: (max(r), r[max(r)]) for c, r in g.get("rates", {}).items()}
+    print(f"\nGLOBAL FX ({g.get('source')}): {last or 'none'}   error: {g.get('error') or 'none'}")
     await S.client().aclose()
 
 

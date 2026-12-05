@@ -1262,3 +1262,91 @@ async def boc_rates(series: str, since: str, until: str | None) -> dict:
     return {"series": series, "source": "Bank of Canada Valet " + series, "since": since, "until": until,
             "count": len(days), "first": days[0] if days else None, "last": days[-1] if days else None,
             "rates": rates}
+
+
+# ---------------------------------------------------------------- Global exchange rates (Dec 5, 2026)
+# Frankfurter v2 (https://frankfurter.dev, no key): rates blended from central banks and official sources, units of
+# each currency per 1 USD, one row per day. Every good answer is merged into DATA/fx_global.json, so if Frankfurter
+# can't be reached the stored rates are served with `error` and `kept: true`. A currency with nothing stored then gets
+# CoinGecko's latest rate (BTC in that currency over BTC in USD) for today only, listed in `latest_only`.
+FRANKFURTER = (S.env("FRANKFURTER_URL") or "https://api.frankfurter.dev").rstrip("/")
+GLOBAL_FX_FILE = DATA / "fx_global.json"
+GLOBAL_MAX_QUOTES = 40
+
+
+def _global_slice(store: dict, codes: list[str], since: str, until: str | None) -> dict[str, dict[str, float]]:
+    out: dict[str, dict[str, float]] = {}
+    for c in codes:
+        days = {d: v for d, v in (store.get(c) or {}).items() if d >= since and (not until or d <= until)}
+        if days:
+            out[c] = dict(sorted(days.items()))
+    return out
+
+
+async def _cg_latest_per_usd(codes: list[str]) -> dict[str, float]:
+    base, h = S._cg_base()
+    r = await S.get_json(f"{base}/exchange_rates", headers=h, retries=1)
+    rates = r.get("rates") or {}
+    usd = _f((rates.get("usd") or {}).get("value"))
+    out: dict[str, float] = {}
+    for c in codes:
+        v = _f((rates.get(c.lower()) or {}).get("value"))
+        if usd and v and (rates.get(c.lower()) or {}).get("type") == "fiat":
+            out[c] = round(v / usd, 8)
+    return out
+
+
+async def global_rates(quotes: list[str], since: str, until: str | None, refresh: bool = False) -> dict:
+    """Daily rates for any currencies against USD (units per 1 USD) from Frankfurter v2's blended feed."""
+    codes = sorted({str(q).strip().upper() for q in (quotes or []) if str(q).strip()})
+    bad = [c for c in codes if not re.fullmatch(r"[A-Z]{3}", c)]
+    if bad:
+        return {"error": "Currency codes must be three letters (ISO 4217), got " + ", ".join(bad)}
+    codes = [c for c in codes if c != "USD"]
+    if not codes:
+        return {"error": "Give at least one currency other than USD in quotes"}
+    if len(codes) > GLOBAL_MAX_QUOTES:
+        return {"error": f"At most {GLOBAL_MAX_QUOTES} currencies per call"}
+    params = {"base": "USD", "quotes": ",".join(codes), "from": since}
+    if until:
+        params["to"] = until
+
+    async def go():
+        return await S.get_json(f"{FRANKFURTER}/v2/rates", params, retries=2)
+
+    out = {"source": "Frankfurter (blended central bank rates)", "base": "USD", "since": since, "until": until}
+    store = _load(GLOBAL_FX_FILE)
+    try:
+        rows = await S.cached(f"fxg:{','.join(codes)}:{since}:{until}", go, refresh, ttl=3600)
+        if isinstance(rows, dict):  # one-day answers may come as {date, base, rates: {...}}
+            rows = [{"date": rows.get("date"), "quote": k, "rate": v} for k, v in (rows.get("rates") or {}).items()]
+        got = 0
+        for row in rows or []:
+            c, d, v = str(row.get("quote") or "").upper(), row.get("date"), _f(row.get("rate"))
+            if c in codes and d and re.fullmatch(r"\d{4}-\d{2}-\d{2}", str(d)) and v and v > 0:
+                store.setdefault(c, {})[d] = v
+                got += 1
+        if got:
+            _save(GLOBAL_FX_FILE, store)
+    except Exception as e:  # noqa: BLE001
+        out["error"] = "Frankfurter didn't answer: " + S.short_err(e)
+        out["kept"] = True
+    rates = _global_slice(store, codes, since, until)
+    if out.get("error"):
+        need = [c for c in codes if c not in rates and not store.get(c)]
+        if need:
+            try:
+                cg = await _cg_latest_per_usd(need)
+                today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+                for c, v in cg.items():
+                    rates[c] = {today: v}
+                if cg:
+                    out["latest_only"] = sorted(cg)
+            except Exception as e:  # noqa: BLE001
+                out["error"] += "; CoinGecko didn't answer: " + S.short_err(e)
+    out["rates"] = rates
+    out["missing"] = [c for c in codes if c not in rates and not store.get(c)]  # never seen at all
+    days = sorted({d for r in rates.values() for d in r})
+    out.update(count=sum(len(r) for r in rates.values()), first=days[0] if days else None,
+               last=days[-1] if days else None)
+    return out

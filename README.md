@@ -32,7 +32,10 @@ mempool.space (Bitcoin), on-chain reads for core tokens and vaults (Alchemy RPC,
 CoinGecko (native prices and vault underlyings). USD/CAD: Bank of Canada daily rate (Valet, no key), CoinGecko then
 mempool.space as fallbacks; `fx_source` in `get_portfolio` says which was used.
 History: Zerion (`ZERION_API_KEY`, free Developer plan), Hyperliquid info API, mempool.space, Blockscout.
-Exchange rates (`get_fx_rates`): Bank of Canada Valet API, no key.
+Exchange rates (`get_fx_rates`): Bank of Canada Valet API, no key. With `source="global"` and `quotes`: Frankfurter v2
+(`api.frankfurter.dev`, no key; `FRANKFURTER_URL` to point elsewhere), daily rates against USD for about 200 currencies,
+stored in `/data/fx_global.json` and served from there (`kept: true`) if Frankfurter is down; CoinGecko's latest rate
+for a currency with nothing stored (`latest_only`). Added Dec 5, 2026.
 
 ## History syncing (Nov 7, 2026)
 - Zerion ranges longer than a year are fetched in yearly windows (`HISTORY_WINDOW_DAYS`, default 365) and merged into the store by event id; a re-fetch never removes stored events. Asking for an earlier `since` fetches only the missing earlier part.

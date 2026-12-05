@@ -37,7 +37,7 @@ mcp = FastMCP(
         "are negative, so totals are net. Unpriced tokens (mostly spam) are left out unless include_unpriced is true. "
         "get_history returns past transactions labelled for tax review (swaps, bridges, moves between wallets, "
         "Hyperliquid fills with closed P&L and funding). get_fx_rates returns Bank of Canada daily exchange rates "
-        "(USD/CAD by default)."
+        "(USD/CAD by default), or with source=\"global\" daily rates against USD for about 200 currencies."
     ),
     host="0.0.0.0",
     port=int(os.getenv("PORT", "8080")),
@@ -174,18 +174,34 @@ async def get_history(
 
 
 @mcp.tool()
-async def get_fx_rates(series: str = "FXUSDCAD", since: str = "2026-01-01", until: str | None = None) -> dict:
-    """Bank of Canada daily exchange rates (the rates the CRA accepts), one per business day.
+async def get_fx_rates(series: str = "FXUSDCAD", since: str = "2026-01-01", until: str | None = None,
+                       source: str = "boc", quotes: list[str] | None = None) -> dict:
+    """Daily exchange rates. Bank of Canada by default (the rates the CRA accepts); source="global" for any currency.
 
     Args:
-        series: Valet series, default "FXUSDCAD" (CAD per 1 USD). Also FXEURCAD, FXGBPCAD and other FX<CUR>CAD.
+        series: Bank of Canada Valet series, default "FXUSDCAD" (CAD per 1 USD). Also FXEURCAD, FXGBPCAD and other
+            FX<CUR>CAD. Ignored when source is "global".
         since: First day, YYYY-MM-DD.
         until: Last day, YYYY-MM-DD; default the latest published rate.
-    Returns {series, source, count, first, last, rates: {"YYYY-MM-DD": rate}}. Cached for an hour.
+        source: "boc" (Bank of Canada, one rate per business day) or "global" (Frankfurter: rates blended from
+            central banks and official sources, about 200 currencies, weekends included).
+        quotes: With source "global": ISO currency codes, e.g. ["EUR", "DKK", "NGN"] (at most 40; USD is left out).
+    Returns, for "boc": {series, source, count, first, last, rates: {"YYYY-MM-DD": rate}}.
+    For "global": {source, base: "USD", count, first, last, rates: {code: {"YYYY-MM-DD": units per 1 USD}},
+    missing: [codes with no rate at all], and if Frankfurter couldn't be reached `error` and `kept: true` (stored
+    rates) plus `latest_only` for codes given only today's CoinGecko rate}. Cached for an hour.
     """
     for d in (since, until):
         if d and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", d):
             return {"error": f"Dates must be YYYY-MM-DD, got {d!r}"}
+    source = (source or "boc").lower()
+    if source == "global":
+        try:
+            return await H.global_rates(quotes or [], since, until)
+        except Exception as e:  # noqa: BLE001
+            return {"error": "Global rates failed: " + S.short_err(e)}
+    if source != "boc":
+        return {"error": f'source must be "boc" or "global", got {source!r}'}
     try:
         return await H.boc_rates(series, since, until)
     except Exception as e:  # noqa: BLE001
