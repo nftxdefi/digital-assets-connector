@@ -7,6 +7,29 @@ services:
       - "8080"
     volumes:
       - history-data:/data   # transaction history cache (safe to delete; it is rebuilt)
+    networks: [default]
+
+  # Dashboard Rates (Dec 7, 2026): public, keyless rates for buyers' dashboards at https://rates.swatfly.xyz/mcp.
+  # No env_file: it gets none of the secrets in .env. Its own network, which only the tunnel also joins, so it can't
+  # reach the digital-assets container.
+  rates:
+    build: ./rates/app
+    restart: unless-stopped
+    expose:
+      - "8080"
+    volumes:
+      - rates-data:/data                              # stored rates (safe to delete; refetched)
+      - ./rates/latest.json:/config/latest.json:ro     # latest dashboard version, read on change
+    networks: [rates]
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    mem_limit: 256m
+    cpus: 0.5
+    pids_limit: 64
 
   cloudflared:
     image: cloudflare/cloudflared:2026.10.7   # pinned Nov 11, 2026; update on purpose (see the runbook)
@@ -16,6 +39,13 @@ services:
     restart: unless-stopped
     depends_on:
       - digital-assets
+      - rates
+    networks: [default, rates]
+
+networks:
+  default:
+  rates:
 
 volumes:
   history-data:
+  rates-data:

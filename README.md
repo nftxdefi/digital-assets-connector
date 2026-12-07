@@ -5,7 +5,8 @@ HyperEVM, Hyperliquid (spot, perps positions on the main and HIP-3 dexes such as
 Runs in Docker on the VPS and is reached at `https://assets.swatfly.xyz/<MCP_PATH_TOKEN>/mcp` through the Cloudflare tunnel.
 
 ## Files
-- `docker-compose.yml`: the connector plus the cloudflared tunnel
+- `docker-compose.yml`: the connector, the Dashboard Rates service and the cloudflared tunnel
+- `rates/`: Dashboard Rates, the public keyless rates service for buyers' dashboards (`https://rates.swatfly.xyz/mcp`, its own container and network, no secrets; see `rates/README.md`). Added Dec 7, 2026.
 - `app/server.py`: MCP server (tools: `get_portfolio`, `get_wallet`, `list_chains`, `get_history`, `get_fx_rates`)
 - `app/history.py`: transaction history for tax review (Zerion for EVM chains and Solana, Hyperliquid fills/funding/ledger, Bitcoin, Robinhood Chain via Blockscout if Zerion lacks it), kept in the `history-data` Docker volume
 - `app/historytest.py`: history check (per wallet and source: events found, errors; counts by class; first items to review)
@@ -64,4 +65,4 @@ for a currency with nothing stored (`latest_only`). Added Dec 5, 2026.
 - Previous versions: `backup-2026-11-11-owner`.
 
 ## Tests (on a PC, no network)
-`python tests/test_core.py`, `python tests/test_history.py`, `python tests/test_extra.py`, `python tests/test_sync.py`, `python tests/test_audit.py` and `python tests/test_owner.py` (need `pip install mcp httpx uvicorn tzdata`).
+`python tests/test_core.py`, `python tests/test_history.py`, `python tests/test_extra.py`, `python tests/test_sync.py`, `python tests/test_audit.py` and `python tests/test_owner.py` (need `pip install mcp httpx uvicorn tzdata`). `python rates/tests/test_rates.py` tests the rates service.
