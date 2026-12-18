@@ -263,8 +263,12 @@ def e2e():
             async with ClientSession(rd, wr) as s:
                 info = await s.initialize()
                 assert info.serverInfo.name == "Dashboard Rates", info
-                tools = sorted(t.name for t in (await s.list_tools()).tools)
+                listed = (await s.list_tools()).tools
+                tools = sorted(t.name for t in listed)
                 assert tools == ["get_dashboard_version", "get_fx_rates"], tools
+                for t in listed:     # marked read-only, so claude.ai's permission box doesn't say "Read and change"
+                    assert t.annotations and t.annotations.readOnlyHint is True, t
+                    assert t.annotations.destructiveHint is False, t
                 res = await s.call_tool("get_fx_rates", {"source": "global", "quotes": ["EUR"], "since": "2026-12-01"})
                 j = json.loads(res.content[0].text)
                 assert j["rates"]["EUR"]["2026-12-01"] == 0.9201 and j["dashboard"]["latest"] == 85, j
