@@ -18,6 +18,7 @@ import time
 import uvicorn
 from mcp.server.fastmcp import FastMCP
 from mcp.server.transport_security import TransportSecuritySettings
+from mcp.types import ToolAnnotations
 from starlette.requests import Request
 from starlette.responses import PlainTextResponse
 
@@ -48,6 +49,11 @@ mcp = FastMCP(
 )
 
 
+# Both tools only read. Without these marks claude.ai's permission box says "Read and change".
+READ_RATES = ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=True)
+READ_VERSION = ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False)
+
+
 def _with_version(r: dict) -> dict:
     v = fx.latest()
     if v:
@@ -55,7 +61,7 @@ def _with_version(r: dict) -> dict:
     return r
 
 
-@mcp.tool()
+@mcp.tool(annotations=READ_RATES)
 async def get_fx_rates(series: str = "FXUSDCAD", since: str = "2026-01-01", until: str | None = None,
                        source: str = "boc", quotes: list[str] | None = None) -> dict:
     """Daily exchange rates. Bank of Canada by default (the rates the CRA accepts); source="global" for any currency.
@@ -88,7 +94,7 @@ async def get_fx_rates(series: str = "FXUSDCAD", since: str = "2026-01-01", unti
         return _with_version({"error": "Rates failed: " + fx.short_err(e)})
 
 
-@mcp.tool()
+@mcp.tool(annotations=READ_VERSION)
 async def get_dashboard_version() -> dict:
     """The latest Financial Dashboard version: {dashboard: {latest, date, notes}} (empty if not published yet)."""
     return _with_version({})

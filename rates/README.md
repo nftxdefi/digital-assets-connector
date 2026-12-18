@@ -11,6 +11,7 @@ Buyers add it in claude.ai Settings > Connectors as a custom connector named exa
   with `error` and `kept: true`; a global currency with nothing stored gets CoinGecko's latest rate (keyless) in `latest_only`.
 - Every answer also carries `dashboard: {latest, date, notes}` from `latest.json`, so a buyer's page can say "Version N is available".
 - `get_dashboard_version()`: just `{dashboard}`, for a page that needs no rates.
+- Both tools are marked read-only (`readOnlyHint`, Dec 18, 2026), for claude.ai's permission box.
 
 ## How it keeps the load down
 - Answers come from its own store (`/data/rates.json` in the `rates-data` volume). The upstream source is asked only for what the
